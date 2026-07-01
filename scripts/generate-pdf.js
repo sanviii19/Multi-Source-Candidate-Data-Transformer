@@ -141,8 +141,8 @@ Y += boxH + 6;
 var items1 = [
   ['Ingest & Extract',    'PDF sent as base64 inline blob to Gemini 2.5 Flash, returning structured JSON matching ExtractedData. CSV read row-by-row via csv-parse.'],
   ['Normalise',           'Phones -> E.164 (libphonenumber-js). Dates -> YYYY-MM. Skill names -> lowercase canonical. Country codes -> ISO-3166 alpha-2.'],
-  ['Merge',               'Arrays (emails, phones, skills) are unioned. Scalars use first-non-null policy. Skills are deduped by a Map<canonical_name, {confidence, sources}>.'],
-  ['Confidence',          'Skills from a skills section start at 95; inferred from experience at 80. Cross-source match = +20 boost (cap 100). Profile overall_confidence = 90.'],
+  ['Merge',               'Arrays (emails, phones, skills) are unioned. Scalars use first-non-null policy. Skills are deduped by a Map<canonical_name, {confidence, sources}>. Records are grouped under a shared key.'],
+  ['Confidence',          'Skills from a skills section start at 95; inferred from experience at 80. Cross-source match = +10 boost (cap 100). overall_confidence = average of source confidences (default 90).'],
   ['Project',             'Projector reads RuntimeConfig (fields[], on_missing, include_confidence) and reshapes the canonical profile, supporting path remapping like emails[0] -> primary_email.'],
   ['Validate',            'on_missing: "null" emits null  |  "omit" drops key  |  "error" throws. Missing candidate_id is auto-generated as cand_<timestamp>.'],
 ];
@@ -187,7 +187,8 @@ var schemaRows = [
   ['experience',         '[{ company, title, start, end, summary }]', 'Dates -> YYYY-MM'],
   ['education',          '[{ institution, degree, field, end_year }]', ''],
   ['provenance',         '[{ field, source, method }]',        'Full per-field audit trail'],
-  ['overall_confidence', 'number',                             '90 (Gemini)  /  boosted when sources agree'],
+  ['overall_confidence', 'number',                             'Average of per-source confidences; defaults to 90 if none provided'],
+
 ];
 
 schemaRows.forEach(function(row, idx) {
@@ -212,10 +213,10 @@ var startY34 = Y;
 var yL = secHead_half('3.  Merge & Conflict-Resolution', colL, halfW, startY34);
 
 var mergeItems = [
-  ['Match Key:',     'Exact email -> same candidate. Fallback: candidate_id. Else synthetic cand_<ts>.'],
-  ['Scalar Policy:', '"First non-null wins" — preserves high-quality Gemini data.'],
+  ['Match Key:',     'All records grouped under a shared key (candidate_1). Email-based dedup is a planned enhancement.'],
+  ['Scalar Policy:', '"First non-null wins" — preserves high-quality Gemini data over CSV fallback.'],
   ['Array Policy:',  'Union + dedup. Emails/phones use Set; skills use Map<name,{confidence,sources}>.'],
-  ['Boost:',         'Skills in both sources get +20 confidence (capped at 100).'],
+  ['Boost:',         'Skills found in both sources get +10 confidence (capped at 100).'],
   ['Provenance:',    'Every write logged as { field, source, method } for audit trail.'],
 ];
 mergeItems.forEach(function(it) {
