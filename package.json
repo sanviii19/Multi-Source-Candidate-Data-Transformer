@@ -13,10 +13,12 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@google/generative-ai": "^0.24.1",
     "@types/node": "^26.0.1",
     "commander": "^15.0.0",
     "cors": "^2.8.6",
     "csv-parse": "^7.0.0",
+    "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "libphonenumber-js": "^1.13.7",
     "markdown-pdf": "^11.0.0",

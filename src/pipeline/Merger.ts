@@ -8,7 +8,8 @@ export interface ExtractedData {
   emails?: string[];
   phones?: string[];
   headline?: string;
-  skills?: string[];
+  overall_confidence?: number;
+  skills?: Array<{ name: string; confidence?: number }>;
   experience?: Array<{ company: string; title: string; start: string; end?: string; summary?: string }>;
   education?: Array<{ institution: string; degree?: string; field?: string; end_year?: number }>;
   links?: { linkedin?: string; github?: string; portfolio?: string; other?: string[] };
@@ -69,22 +70,46 @@ export class Merger {
 
         if (record.skills) {
             record.skills.forEach(s => {
-                const canon = Normalizer.canonicalizeSkill(s);
+                const skillName = typeof s === 'string' ? s : s.name;
+                const skillConfidence = typeof s === 'object' && s.confidence ? s.confidence : 80;
+                const canon = Normalizer.canonicalizeSkill(skillName);
+
                 if (skillMap.has(canon)) {
                     const existing = skillMap.get(canon)!;
                     if (!existing.sources.includes(record.sourceName)) {
                          existing.sources.push(record.sourceName);
-                         existing.confidence = Math.min(100, existing.confidence + 20); // Boost confidence
+                         // Use the AI's confidence, giving a small boost if found in multiple sources
+                         existing.confidence = Math.min(100, Math.max(existing.confidence, skillConfidence) + 10);
                     }
                 } else {
-                    skillMap.set(canon, { confidence: 80, sources: [record.sourceName] });
+                    skillMap.set(canon, { confidence: skillConfidence, sources: [record.sourceName] });
                 }
             });
+        }
+
+        if (record.headline && !profile.headline) {
+            profile.headline = record.headline;
+            profile.provenance.push({ field: 'headline', source: record.sourceName, method: 'extracted' });
+        }
+
+        if (record.location) {
+            if (record.location.city && !profile.location.city) profile.location.city = record.location.city;
+            if (record.location.region && !profile.location.region) profile.location.region = record.location.region;
+            if (record.location.country && !profile.location.country) {
+                profile.location.country = record.location.country;
+                profile.provenance.push({ field: 'location', source: record.sourceName, method: 'extracted' });
+            }
         }
 
         if (record.links) {
             if (record.links.github && !profile.links.github) profile.links.github = record.links.github;
             if (record.links.linkedin && !profile.links.linkedin) profile.links.linkedin = record.links.linkedin;
+            if (record.links.portfolio && !profile.links.portfolio) profile.links.portfolio = record.links.portfolio;
+            if (record.links.other) {
+                record.links.other.forEach(url => {
+                    if (!profile.links.other.includes(url)) profile.links.other.push(url);
+                });
+            }
         }
 
         if (record.experience) {
@@ -100,6 +125,18 @@ export class Merger {
                 }
             });
         }
+
+        if (record.education) {
+            record.education.forEach(edu => {
+                const exists = profile.education.find(
+                    e => e.institution === edu.institution && e.degree === edu.degree
+                );
+                if (!exists) {
+                    profile.education.push(edu);
+                    profile.provenance.push({ field: 'education', source: record.sourceName, method: 'extracted' });
+                }
+            });
+        }
     }
 
     profile.skills = Array.from(skillMap.entries()).map(([name, data]) => ({
@@ -112,7 +149,23 @@ export class Merger {
         profile.candidate_id = profile.emails[0] ? profile.emails[0] : `cand_${Date.now()}`;
     }
 
-    profile.overall_confidence = 85; 
+    // Derive years_experience from experience entries if not explicitly provided
+    if (profile.years_experience === null && profile.experience.length > 0) {
+        const starts = profile.experience
+            .map(e => parseInt(e.start?.slice(0, 4)))
+            .filter(y => !isNaN(y));
+        if (starts.length > 0) {
+            const earliest = Math.min(...starts);
+            profile.years_experience = Math.max(0, new Date().getFullYear() - earliest);
+            profile.provenance.push({ field: 'years_experience', source: 'computed', method: 'derived_from_experience' });
+        }
+    }
+
+    const confidences = extractedRecords.map(r => r.overall_confidence).filter(c => c !== undefined) as number[];
+    profile.overall_confidence = confidences.length > 0 
+        ? Math.round(confidences.reduce((a, b) => a + b, 0) / confidences.length) 
+        : 90; 
+
     return profile;
   }
 }
